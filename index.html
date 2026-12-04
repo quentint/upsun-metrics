@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Upsun metrics</title>
+<link rel="icon" id="favicon" href="data:,">
 <style>
   :root {
     --bg: #f7f7f8; --card: #fff; --text: #1a1a1a; --muted: #6b6b73; --grid: #e6e6ea; --border: #e2e2e6;
@@ -211,6 +212,7 @@ function render(data) {
   const root = document.getElementById("sites");
   root.replaceChildren();
   const alerts = [];
+  let overallMax = null, missing = false;
   for (const site of sortedSites(data.sites)) {
     const card = el("section", { class: "site", id: "site-" + site.id });
     const title = el("h2", {}, site.title);
@@ -220,8 +222,8 @@ function render(data) {
     }
     card.append(title);
     root.append(card);
-    if (site.error) { card.append(el("div", { class: "error" }, site.error)); continue; }
-    if (!site.points.length) { card.append(el("div", { class: "error" }, "No data points returned.")); continue; }
+    if (site.error) { missing = true; card.append(el("div", { class: "error" }, site.error)); continue; }
+    if (!site.points.length) { missing = true; card.append(el("div", { class: "error" }, "No data points returned.")); continue; }
 
     const g = groupSite(site);
     const colorOf = s => COLORS[g.services.indexOf(s) % COLORS.length];
@@ -271,16 +273,37 @@ function render(data) {
     }
     // Border matches the worst current value across CPU, memory and disk.
     if (level(siteMax)) card.classList.add(level(siteMax));
+    if (siteMax != null) overallMax = Math.max(overallMax ?? 0, siteMax);
     if (alerting.length) alerts.push({ site, card, level: level(siteMax), text: alerting.join(", ") });
   }
 
   // One badge per site in alert, top right; clicking scrolls to its card.
+  setStatus({ max: overallMax, alerts: alerts.length, missing });
   const nav = document.getElementById("alerts");
   nav.replaceChildren(...alerts.map(a => {
     const b = el("button", { type: "button", class: a.level, title: "Go to " + a.site.title }, `${a.site.title} · ${a.text}`);
     b.addEventListener("click", () => a.card.scrollIntoView({ behavior: "smooth", block: "start" }));
     return b;
   }));
+}
+
+// Favicon: a ring filled to the worst current value across all projects, coloured by level.
+// Grey with a "!" when the last refresh failed; a grey centre dot when a project has no data.
+const ICON_COLORS = { ok: "#2e9d6a", warn: "#e8742c", bad: "#d63a2f", stale: "#8a8a93" };
+function setStatus({ max = null, alerts = 0, missing = false, failed = false }) {
+  const state = failed ? "stale" : level(max) || "ok";
+  const color = ICON_COLORS[state];
+  const r = 12, c = 2 * Math.PI * r;
+  const frac = failed || max == null ? 0 : Math.min(Math.max(max, 0), 100) / 100;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">`
+    + `<circle cx="16" cy="16" r="${r}" fill="none" stroke="${color}" stroke-opacity=".3" stroke-width="7"/>`
+    + `<circle cx="16" cy="16" r="${r}" fill="none" stroke="${color}" stroke-width="7"`
+    + ` stroke-dasharray="${(frac * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 16 16)"/>`
+    + (failed ? `<text x="16" y="22" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="18" fill="${color}">!</text>`
+       : missing ? `<circle cx="16" cy="16" r="4" fill="${ICON_COLORS.stale}"/>` : "")
+    + `</svg>`;
+  document.getElementById("favicon").href = "data:image/svg+xml," + encodeURIComponent(svg);
+  document.title = (failed ? "✕ " : alerts ? `(${alerts}) ${state === "bad" ? "🔴" : "⚠"} ` : "") + "Upsun metrics";
 }
 
 // Sort: from the URL (?sort=cpu), else last choice, else Memory.
@@ -321,6 +344,7 @@ async function refresh() {
     render(data);
     status.textContent = `Last ${data.range} · updated ${new Date().toLocaleTimeString()} · refreshes every ${SETTINGS.refresh_seconds} s`;
   } catch (e) {
+    setStatus({ failed: true });
     status.textContent = `Refresh failed (${e.message}), retrying in ${SETTINGS.refresh_seconds} s`;
   }
 }

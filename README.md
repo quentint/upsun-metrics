@@ -14,8 +14,33 @@ No dependencies, no database, no extra service: just Python and the Upsun CLI yo
 - Time range from 5 minutes to 24 hours (or the longest a project keeps)
 - Warning and critical levels (80% and 90% by default) drawn on every graph
 - Projects above a level get a coloured border and a badge at the top of the page; click the badge to jump to the project
+- The tab icon and title show the worst current level, so you can keep an eye on it from a background tab (see [Tab icon](#tab-icon))
 
 ![Projects over the warning and critical levels, with badges and coloured borders](docs/alerts.png)
+
+## Tab icon
+
+The tab icon and title tell you how things stand, so you can leave the page in a background or pinned tab and still see trouble.
+
+The icon is a ring filled to the highest current CPU, memory or disk value across all projects:
+
+| Icon | Meaning |
+|---|---|
+| Green ring | Everything is below the warning level |
+| Amber ring | At least one value is at or above the warning level |
+| Red ring | At least one value is at or above the critical level |
+| Grey dot in the middle | A project returned an error or no data |
+| Grey ring with `!` | The last refresh failed: the numbers on the page are out of date |
+
+![The five tab icons, large and at actual size: green below warning, amber at warning, red at critical, a grey centre dot for missing data, and grey with an exclamation mark when the refresh failed](docs/tab-icon-states.png)
+
+The tab title shows how many projects are over a level, then ⚠ or 🔴 for the worst of them: `(2) ⚠ Upsun metrics` when two are at warning, `(2) 🔴 Upsun metrics` when at least one of them is critical.
+It starts with `✕` when the last refresh failed.
+
+![Simulated browser tab strips: the dashboard tab reads "(2) 🔴 Upsun metrics" with a red ring, then "✕ Upsun metrics" with a grey icon once the server stops answering](docs/tab-icon-tabs.png)
+
+Both update after every refresh. Browsers slow down timers in background tabs, so the icon can be up to about a minute late there.
+Safari mostly ignores icons that change; Chrome and Firefox show them.
 
 ## Requirements
 

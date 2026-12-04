@@ -59,6 +59,5 @@ The range and sort you pick on the page are remembered by your browser and kept 
 ## Good to know
 
 - Metrics come from each project's **default environment** (usually `main` or `master`).
-- Upsun records metrics once a minute, so a new point appears about every other refresh.
 - Disk shows the fuller of a service's persistent storage and instance disk; inodes likewise.
 - The page has no authentication and listens on `127.0.0.1` only by default. Keep it that way, or put it behind something that checks who is asking.

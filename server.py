@@ -8,6 +8,7 @@ Usage: python3 server.py [--config config.toml] [--port 8765] [--range 1h] [PROJ
 
 import argparse
 import csv
+import errno
 import io
 import json
 import re
@@ -20,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from urllib.request import urlopen
 
 COLUMNS = ("timestamp,service,cpu_percent,mem_percent,storage_percent,instance_disk_percent,"
            "storage_inodes_percent,instance_inodes_percent")
@@ -197,6 +199,40 @@ def validate(cfg: dict) -> None:
         sys.exit("Invalid configuration:\n  " + "\n  ".join(errors))
 
 
+def page_url(host, port):
+    """Address to reach a server listening on host:port from this machine."""
+    host = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+
+
+def is_dashboard(url):
+    """True if url already serves this dashboard (another instance of this server)."""
+    try:
+        with urlopen(url + "/", timeout=2) as res:
+            return b"<title>Upsun metrics</title>" in res.read(4096)
+    except (OSError, ValueError):
+        return False
+
+
+def listen(host, port):
+    try:
+        return ThreadingHTTPServer((host, port), Handler)
+    except OSError as e:
+        url = page_url(host, port)
+        if e.errno == errno.EADDRINUSE:
+            if is_dashboard(url):
+                sys.exit(f"The dashboard is already running on {url}: open that page, or stop the other instance first.\n"
+                         f"To run a second one, pick another port: python3 server.py --port {port + 1}")
+            sys.exit(f"Port {port} is already used by another program.\n"
+                     f"Pick another port with --port (or `port` in config.toml), or find what uses it: "
+                     f"lsof -i :{port}")
+        if e.errno == errno.EACCES:
+            sys.exit(f"Not allowed to listen on port {port}: ports below 1024 need extra rights. Pick a port above 1024 with --port.")
+        if e.errno == errno.EADDRNOTAVAIL:
+            sys.exit(f"Cannot listen on {host}: this machine has no such address. Check --host (or `host` in config.toml).")
+        sys.exit(f"Cannot listen on {host}:{port}: {e.strerror or e}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Dashboard of Upsun metrics for several projects.")
     parser.add_argument("projects", nargs="*", metavar="PROJECT_ID", help="Upsun project IDs (replace the configured ones)")
@@ -215,7 +251,7 @@ def main():
         config["projects"] = args.projects
     validate(config)
 
-    server = ThreadingHTTPServer((config["host"], config["port"]), Handler)
+    server = listen(config["host"], config["port"])
     print(f"Upsun metrics dashboard on http://{config['host']}:{config['port']} ({len(config['projects'])} projects)", flush=True)
     server.serve_forever()
 

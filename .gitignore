@@ -1,0 +1,18 @@
+# Local settings (copy config.example.toml to config.toml)
+/config.toml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Claude Code personal settings
+.claude/settings.local.json

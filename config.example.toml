@@ -1,0 +1,26 @@
+# Copy this file to config.toml and adjust it. config.toml is not versioned.
+# Command-line options (see `python3 server.py --help`) override these values.
+
+# Upsun project IDs to show (required). Their default environment is used.
+projects = ["abcdefgh12345", "ijklmnop67890"]
+
+# Address the dashboard listens on.
+host = "127.0.0.1"
+port = 8765
+
+# Default time range shown: 5m, 15m, 30m, 1h, 3h, 6h or 8h.
+range = "1h"
+
+# Default sort of the projects (highest first): mem, cpu or disk.
+sort = "mem"
+
+# How often the page reloads the metrics, in seconds.
+refresh_seconds = 30
+
+# How long fetched metrics are reused before running `upsun metrics` again, in seconds.
+cache_seconds = 20
+
+# Alert levels, in percent: orange from `warning`, red from `critical`.
+[thresholds]
+warning = 80
+critical = 90

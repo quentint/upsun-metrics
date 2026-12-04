@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upsun metrics</title>
+<style>
+  :root {
+    --bg: #f7f7f8; --card: #fff; --text: #1a1a1a; --muted: #6b6b73; --grid: #e6e6ea; --border: #e2e2e6;
+    --warn: #e8742c; --bad: #d63a2f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141416; --card: #1d1d20; --text: #ececf0; --muted: #9a9aa3; --grid: #2e2e33; --border: #2e2e33; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  #alerts { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-self: center; }
+  #alerts button { font: inherit; font-size: 12px; font-weight: 600; color: #fff; border: 0; border-radius: 999px; padding: 4px 10px;
+                   cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); font-variant-numeric: tabular-nums; }
+  #alerts button.warn { background: var(--warn); }
+  #alerts button.bad { background: var(--bad); }
+  #alerts button:hover { filter: brightness(1.1); }
+  .site { scroll-margin-top: 12px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; padding: 16px 20px 4px; }
+  h1 { font-size: 18px; margin: 0; }
+  .range { font-size: 13px; color: var(--muted); }
+  .range select { margin-left: 4px; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+  #status { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  main { display: grid; grid-template-columns: 1fr; gap: 16px; padding: 12px 20px 24px; }
+  @media (max-width: 620px) { main { grid-template-columns: 1fr; padding: 12px; } }
+  .site { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .site.warn { border: 2px solid var(--warn); padding: 13px 15px; }
+  .site.bad { border: 2px solid var(--bad); padding: 13px 15px; }
+  .site h2 { font-size: 15px; margin: 0 0 2px; display: flex; gap: 8px; align-items: baseline; }
+  .site h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 8px; font-size: 12px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; background: var(--c); }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+  @media (max-width: 620px) { .charts { grid-template-columns: 1fr; } }
+  .chart { position: relative; }
+  .chart h3 { font-size: 13px; font-weight: 600; margin: 0 0 2px; display: flex; justify-content: space-between; }
+  .chart h3 .now { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart h3 .now.warn { color: var(--warn); } .chart h3 .now.bad { color: var(--bad); font-weight: 600; }
+  .chart > svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart.wide { grid-column: 1 / -1; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .key { display: inline-flex; gap: 10px; margin-left: 8px; font-weight: 400; color: var(--muted); font-size: 11px; }
+  .key svg { display: inline; width: 18px; height: 6px; vertical-align: middle; margin-right: 3px; }
+  .gridline { stroke: var(--grid); }
+  .tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+         padding: 6px 8px; font-size: 11px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.12); z-index: 2; font-variant-numeric: tabular-nums; }
+  .tip b { display: block; margin-bottom: 2px; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .error { color: var(--bad); font-size: 12px; white-space: pre-wrap; }
+</style>
+<!-- settings -->
+</head>
+<body>
+<header>
+  <h1>Upsun metrics</h1>
+  <label class="range">Range
+    <select id="range">
+      <option value="5m">5 min</option><option value="15m">15 min</option><option value="30m">30 min</option>
+      <option value="1h">1 h</option><option value="3h">3 h</option><option value="6h">6 h</option><option value="8h">8 h</option>
+    </select>
+  </label>
+  <label class="range">Sort
+    <select id="sort">
+      <option value="mem">Memory ↓</option><option value="cpu">CPU ↓</option><option value="disk">Disk ↓</option>
+    </select>
+  </label>
+  <span id="status">Loading…</span>
+  <nav id="alerts" aria-label="Alerts"></nav>
+</header>
+<main id="sites"></main>
+
+<script>
+// Settings injected by server.py from config.toml (fallbacks when the page is opened another way).
+const SETTINGS = Object.assign(
+  { range: "1h", sort: "mem", refresh_seconds: 30, thresholds: { warning: 80, critical: 90 } },
+  window.UPSUN_METRICS || {});
+const REFRESH_MS = SETTINGS.refresh_seconds * 1000;
+const WARN = SETTINGS.thresholds.warning, CRIT = SETTINGS.thresholds.critical;
+const level = v => (v >= CRIT ? "bad" : v >= WARN ? "warn" : null);
+const METRICS = [
+  { key: "cpu", label: "CPU" },
+  { key: "mem", label: "Memory" },
+  { key: "disk", label: "Disk", dashed: "inodes", dashedLabel: "inodes", wideOnTwoColumns: true },
+];
+const THRESHOLDS = [{ v: WARN, cls: "warn" }, { v: CRIT, cls: "bad" }];
+const COLORS = ["#2a78d6", "#e8742c", "#2e9d6a", "#b44fbf", "#c9a227", "#d6435b", "#4aa3b5", "#7a7a85"];
+const ASPECT = 9 / 16;      // height / width of a chart
+const WIDE_ASPECT = 1 / 5;  // full-width charts (Disk on a 2-column layout) are flatter
+const PAD = { l: 34, r: 8, t: 8, b: 20 };
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+const el = (tag, attrs = {}, text) => {
+  const ns = ["svg", "path", "line", "text", "rect", "g"].includes(tag) ? "http://www.w3.org/2000/svg" : null;
+  const n = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+function groupSite(site) {
+  const services = [...new Set(site.points.map(p => p.service))];
+  const times = [...new Set(site.points.map(p => p.t))].sort();
+  const byKey = new Map(site.points.map(p => [p.t + "|" + p.service, p]));
+  return { services, times, byKey };
+}
+
+function drawChart(container, m, g, colorOf, aspect = ASPECT) {
+  const metric = m.key;
+  const width = Math.max(container.clientWidth, 160);
+  const HEIGHT = Math.round(width * aspect);
+  const w = width - PAD.l - PAD.r, h = HEIGHT - PAD.t - PAD.b;
+  const tMs = g.times.map(t => Date.parse(t));
+  const t0 = tMs[0], t1 = tMs[tMs.length - 1] || t0 + 1;
+  const x = t => PAD.l + ((t - t0) / (t1 - t0 || 1)) * w;
+  const y = v => PAD.t + h - (v / 100) * h;
+
+  const svg = el("svg", { viewBox: `0 0 ${width} ${HEIGHT}` });
+  for (const v of [0, 25, 50, 75, 100]) {
+    svg.append(el("line", { class: "gridline", x1: PAD.l, x2: width - PAD.r, y1: y(v), y2: y(v) }));
+    svg.append(el("text", { x: PAD.l - 4, y: y(v) + 4, "text-anchor": "end" }, v + "%"));
+  }
+  for (const th of THRESHOLDS) {
+    svg.append(el("line", { x1: PAD.l, x2: width - PAD.r, y1: y(th.v), y2: y(th.v),
+      stroke: `var(--${th.cls})`, "stroke-width": 1, opacity: 0.35 }));
+  }
+  if (tMs.length) {
+    svg.append(el("text", { x: PAD.l, y: HEIGHT - 4 }, timeFmt.format(t0)));
+    svg.append(el("text", { x: width - PAD.r, y: HEIGHT - 4, "text-anchor": "end" }, timeFmt.format(t1)));
+  }
+
+  let latestMax = null;
+  const line = (s, key, dash) => {
+    let d = "", pen = false;
+    g.times.forEach((t, i) => {
+      const v = g.byKey.get(t + "|" + s)?.[key];
+      if (v == null) { pen = false; return; }
+      d += (pen ? "L" : "M") + x(tMs[i]).toFixed(1) + "," + y(v).toFixed(1);
+      pen = true;
+    });
+    if (!d) return;
+    const attrs = { d, fill: "none", stroke: colorOf(s), "stroke-width": 1.8, "stroke-linejoin": "round" };
+    if (dash) attrs["stroke-dasharray"] = "5 4";
+    svg.append(el("path", attrs));
+  };
+  for (const s of g.services) {
+    if (m.dashed) line(s, m.dashed, true);
+    line(s, metric, false);
+    const last = g.byKey.get(g.times[g.times.length - 1] + "|" + s)?.[metric];
+    if (last != null) latestMax = Math.max(latestMax ?? 0, last);
+  }
+
+  // Hover: guideline + tooltip with all services at the nearest timestamp.
+  const guide = el("line", { x1: 0, x2: 0, y1: PAD.t, y2: PAD.t + h, stroke: "currentColor", opacity: 0, "stroke-dasharray": "2 2" });
+  svg.append(guide);
+  const tip = el("div", { class: "tip" }); tip.hidden = true;
+  const hit = el("rect", { x: PAD.l, y: 0, width: w, height: HEIGHT, fill: "transparent" });
+  svg.append(hit);
+  hit.addEventListener("mousemove", ev => {
+    const box = svg.getBoundingClientRect();
+    const px = (ev.clientX - box.left) * (width / box.width);
+    let i = 0, best = Infinity;
+    tMs.forEach((t, j) => { const dd = Math.abs(x(t) - px); if (dd < best) { best = dd; i = j; } });
+    const gx = x(tMs[i]);
+    guide.setAttribute("x1", gx); guide.setAttribute("x2", gx); guide.setAttribute("opacity", 0.4);
+    tip.replaceChildren(el("b", {}, timeFmt.format(tMs[i])));
+    for (const s of g.services) {
+      const p = g.byKey.get(g.times[i] + "|" + s);
+      const v = p?.[metric];
+      if (v == null) continue;
+      const row = el("div");
+      const sw = el("i"); sw.style.background = colorOf(s);
+      let txt = `${s}: ${v.toFixed(1)}%`;
+      if (m.dashed && p[m.dashed] != null) txt += ` · ${m.dashedLabel} ${p[m.dashed].toFixed(1)}%`;
+      row.append(sw, txt);
+      tip.append(row);
+    }
+    tip.hidden = false;
+    const left = (gx / width) * box.width;
+    tip.style.top = "18px";
+    tip.style.left = left > box.width / 2 ? "" : (left + 10) + "px";
+    tip.style.right = left > box.width / 2 ? (box.width - left + 10) + "px" : "";
+  });
+  hit.addEventListener("mouseleave", () => { tip.hidden = true; guide.setAttribute("opacity", 0); });
+
+  return { svg, tip, latestMax };
+}
+
+let lastData = null;
+
+// A site's current value for a metric: the highest of its services at the latest timestamp.
+function latestMaxOf(site, key) {
+  if (site.error || !site.points.length) return null;
+  const last = site.points.reduce((a, p) => (p.t > a ? p.t : a), "");
+  const vals = site.points.filter(p => p.t === last && p[key] != null).map(p => p[key]);
+  return vals.length ? Math.max(...vals) : null;
+}
+
+function sortedSites(sites) {
+  const key = document.getElementById("sort").value || SETTINGS.sort;
+  // Descending; sites without a value (errors, no data) go last. Stable, so ties keep project order.
+  return [...sites].sort((a, b) => (latestMaxOf(b, key) ?? -1) - (latestMaxOf(a, key) ?? -1));
+}
+
+function render(data) {
+  lastData = data;
+  const root = document.getElementById("sites");
+  root.replaceChildren();
+  const alerts = [];
+  for (const site of sortedSites(data.sites)) {
+    const card = el("section", { class: "site", id: "site-" + site.id });
+    const title = el("h2", {}, site.title);
+    title.append(el("small", {}, site.id + (site.env ? " · " + site.env : "")));
+    card.append(title);
+    root.append(card);
+    if (site.error) { card.append(el("div", { class: "error" }, site.error)); continue; }
+    if (!site.points.length) { card.append(el("div", { class: "error" }, "No data points returned.")); continue; }
+
+    const g = groupSite(site);
+    const colorOf = s => COLORS[g.services.indexOf(s) % COLORS.length];
+    const legend = el("div", { class: "legend" });
+    for (const s of g.services) { const sp = el("span", {}, s); sp.style.setProperty("--c", colorOf(s)); legend.append(sp); }
+    card.append(legend);
+
+    const charts = el("div", { class: "charts" });
+    card.append(charts);
+    // Add every chart box first: an auto-fit grid only settles its column widths once all items are in.
+    const boxes = METRICS.map(m => {
+      const box = el("div", { class: "chart" });
+      const h3 = el("h3", {}, m.label);
+      if (m.dashed) {
+        const key = el("span", { class: "key" });
+        for (const [label, dash] of [["usage", null], [m.dashedLabel, "5 4"]]) {
+          const k = el("span");
+          const ks = el("svg", { viewBox: "0 0 18 6" });
+          const kl = el("line", { x1: 0, x2: 18, y1: 3, y2: 3, stroke: "currentColor", "stroke-width": 2 });
+          if (dash) kl.setAttribute("stroke-dasharray", "4 3");
+          ks.append(kl); k.append(ks, label); key.append(k);
+        }
+        h3.firstChild.after(key);
+      }
+      const now = el("span", { class: "now" });
+      h3.append(now);
+      box.append(h3);
+      charts.append(box);
+      return { m, box, now };
+    });
+    // Count the columns the grid settled on (items sharing the first row). On 2 columns,
+    // charts flagged wideOnTwoColumns (Disk) take the whole next row, with a flatter ratio.
+    const columns = boxes.filter(b => b.box.offsetTop === boxes[0].box.offsetTop).length;
+    for (const b of boxes) b.wide = columns === 2 && !!b.m.wideOnTwoColumns;
+    for (const b of boxes) b.box.classList.toggle("wide", b.wide);
+    let siteMax = null;
+    const alerting = [];
+    for (const { m, box, now, wide } of boxes) {
+      const { svg, tip, latestMax } = drawChart(box, m, g, colorOf, wide ? WIDE_ASPECT : ASPECT);
+      box.append(svg, tip);
+      if (latestMax != null) {
+        now.textContent = "max now " + latestMax.toFixed(1) + "%";
+        if (level(latestMax)) now.classList.add(level(latestMax));
+        siteMax = Math.max(siteMax ?? 0, latestMax);
+        if (level(latestMax)) alerting.push(`${m.label} ${latestMax.toFixed(1)}%`);
+      }
+    }
+    // Border matches the worst current value across CPU, memory and disk.
+    if (level(siteMax)) card.classList.add(level(siteMax));
+    if (alerting.length) alerts.push({ site, card, level: level(siteMax), text: alerting.join(", ") });
+  }
+
+  // One badge per site in alert, top right; clicking scrolls to its card.
+  const nav = document.getElementById("alerts");
+  nav.replaceChildren(...alerts.map(a => {
+    const b = el("button", { type: "button", class: a.level, title: "Go to " + a.site.title }, `${a.site.title} · ${a.text}`);
+    b.addEventListener("click", () => a.card.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return b;
+  }));
+}
+
+// Sort: from the URL (?sort=cpu), else last choice, else Memory.
+const sortSelect = document.getElementById("sort");
+{
+  const wanted = new URLSearchParams(location.search).get("sort") || localStorage.getItem("upsunSort") || SETTINGS.sort;
+  sortSelect.value = [...sortSelect.options].some(o => o.value === wanted) ? wanted : SETTINGS.sort;
+}
+sortSelect.addEventListener("change", () => {
+  localStorage.setItem("upsunSort", sortSelect.value);
+  const u = new URL(location.href);
+  u.searchParams.set("sort", sortSelect.value);
+  history.replaceState(null, "", u);
+  if (lastData) render(lastData);
+});
+
+// Range: from the URL (?range=3h), else last choice, else 1h.
+const rangeSelect = document.getElementById("range");
+{
+  const wanted = new URLSearchParams(location.search).get("range") || localStorage.getItem("upsunRange") || SETTINGS.range;
+  rangeSelect.value = [...rangeSelect.options].some(o => o.value === wanted) ? wanted : SETTINGS.range;
+}
+rangeSelect.addEventListener("change", () => {
+  localStorage.setItem("upsunRange", rangeSelect.value);
+  const u = new URL(location.href); u.searchParams.set("range", rangeSelect.value); history.replaceState(null, "", u);
+  document.getElementById("status").textContent = "Loading " + rangeSelect.value + "…";
+  refresh();
+});
+
+async function refresh() {
+  const status = document.getElementById("status");
+  try {
+    const asked = rangeSelect.value;
+    const res = await fetch("/api/metrics?range=" + encodeURIComponent(asked), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (asked !== rangeSelect.value) return; // range changed while loading
+    render(data);
+    status.textContent = `Last ${data.range} · updated ${new Date().toLocaleTimeString()} · refreshes every ${SETTINGS.refresh_seconds} s`;
+  } catch (e) {
+    status.textContent = `Refresh failed (${e.message}), retrying in ${SETTINGS.refresh_seconds} s`;
+  }
+}
+
+refresh();
+setInterval(refresh, REFRESH_MS);
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => lastData && render(lastData), 150); });
+</script>
+</body>
+</html>

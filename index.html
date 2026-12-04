@@ -212,7 +212,7 @@ function render(data) {
   const root = document.getElementById("sites");
   root.replaceChildren();
   const alerts = [];
-  let overallMax = null, missing = false;
+  let loadMax = null, diskMax = null, missing = false;
   for (const site of sortedSites(data.sites)) {
     const card = el("section", { class: "site", id: "site-" + site.id });
     const title = el("h2", {}, site.title);
@@ -268,17 +268,18 @@ function render(data) {
         now.textContent = "max now " + latestMax.toFixed(1) + "%";
         if (level(latestMax)) now.classList.add(level(latestMax));
         siteMax = Math.max(siteMax ?? 0, latestMax);
+        if (m.key === "disk") diskMax = Math.max(diskMax ?? 0, latestMax);
+        else loadMax = Math.max(loadMax ?? 0, latestMax);
         if (level(latestMax)) alerting.push(`${m.label} ${latestMax.toFixed(1)}%`);
       }
     }
     // Border matches the worst current value across CPU, memory and disk.
     if (level(siteMax)) card.classList.add(level(siteMax));
-    if (siteMax != null) overallMax = Math.max(overallMax ?? 0, siteMax);
     if (alerting.length) alerts.push({ site, card, level: level(siteMax), text: alerting.join(", ") });
   }
 
   // One badge per site in alert, top right; clicking scrolls to its card.
-  setStatus({ max: overallMax, alerts: alerts.length, missing });
+  setStatus({ max: loadMax, disk: diskMax, alerts: alerts.length, missing });
   const nav = document.getElementById("alerts");
   nav.replaceChildren(...alerts.map(a => {
     const b = el("button", { type: "button", class: a.level, title: "Go to " + a.site.title }, `${a.site.title} · ${a.text}`);
@@ -287,12 +288,14 @@ function render(data) {
   }));
 }
 
-// Favicon: a ring filled to the worst current value across all projects, coloured by level.
+// Favicon: a ring filled to the worst current CPU or memory value across all projects, coloured by level.
+// Disk changes too slowly to share the ring: an amber or red corner dot appears once any disk is over a level.
 // Grey with a "!" when the last refresh failed; a grey centre dot when a project has no data.
 const ICON_COLORS = { ok: "#2e9d6a", warn: "#e8742c", bad: "#d63a2f", stale: "#8a8a93" };
-function setStatus({ max = null, alerts = 0, missing = false, failed = false }) {
+function setStatus({ max = null, disk = null, alerts = 0, missing = false, failed = false }) {
   const state = failed ? "stale" : level(max) || "ok";
   const color = ICON_COLORS[state];
+  const diskState = failed ? null : level(disk);
   const r = 12, c = 2 * Math.PI * r;
   const frac = failed || max == null ? 0 : Math.min(Math.max(max, 0), 100) / 100;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">`
@@ -301,9 +304,11 @@ function setStatus({ max = null, alerts = 0, missing = false, failed = false }) 
     + ` stroke-dasharray="${(frac * c).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 16 16)"/>`
     + (failed ? `<text x="16" y="22" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="18" fill="${color}">!</text>`
        : missing ? `<circle cx="16" cy="16" r="4" fill="${ICON_COLORS.stale}"/>` : "")
+    + (diskState ? `<circle cx="24.5" cy="7.5" r="7.5" fill="${ICON_COLORS[diskState]}" stroke="#fff" stroke-width="2"/>` : "")
     + `</svg>`;
   document.getElementById("favicon").href = "data:image/svg+xml," + encodeURIComponent(svg);
-  document.title = (failed ? "✕ " : alerts ? `(${alerts}) ${state === "bad" ? "🔴" : "⚠"} ` : "") + "Upsun metrics";
+  const worst = [state, diskState].includes("bad") ? "bad" : "warn";
+  document.title = (failed ? "✕ " : alerts ? `(${alerts}) ${worst === "bad" ? "🔴" : "⚠"} ` : "") + "Upsun metrics";
 }
 
 // Sort: from the URL (?sort=cpu), else last choice, else Memory.

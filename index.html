@@ -52,6 +52,8 @@
          padding: 6px 8px; font-size: 11px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.12); z-index: 2; font-variant-numeric: tabular-nums; }
   .tip b { display: block; margin-bottom: 2px; }
   .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .tip div.hot { font-weight: 600; color: var(--text); }
+  .tip.focus div:not(.hot) { opacity: .55; }
   .error { color: var(--bad); font-size: 12px; white-space: pre-wrap; }
 </style>
 <!-- settings -->
@@ -167,13 +169,26 @@ function drawChart(container, m, g, colorOf, aspect = ASPECT) {
     let i = 0, best = Infinity;
     tMs.forEach((t, j) => { const dd = Math.abs(x(t) - px); if (dd < best) { best = dd; i = j; } });
     const gx = x(tMs[i]);
+    // The service whose line (usage or dashed) passes closest to the pointer, if within a few pixels.
+    const py = (ev.clientY - box.top) * (HEIGHT / box.height);
+    let hot = null, hotDist = 10;
+    for (const s of g.services) {
+      const p = g.byKey.get(g.times[i] + "|" + s);
+      for (const key of [metric, m.dashed]) {
+        const v = key && p?.[key];
+        if (v == null) continue;
+        const dd = Math.abs(y(v) - py);
+        if (dd < hotDist) { hotDist = dd; hot = s; }
+      }
+    }
+    tip.classList.toggle("focus", hot != null);
     guide.setAttribute("x1", gx); guide.setAttribute("x2", gx); guide.setAttribute("opacity", 0.4);
     tip.replaceChildren(el("b", {}, timeFmt.format(tMs[i])));
     for (const s of g.services) {
       const p = g.byKey.get(g.times[i] + "|" + s);
       const v = p?.[metric];
       if (v == null) continue;
-      const row = el("div");
+      const row = el("div", s === hot ? { class: "hot" } : {});
       const sw = el("i"); sw.style.background = colorOf(s);
       let txt = `${s}: ${v.toFixed(1)}%`;
       if (m.dashed && p[m.dashed] != null) txt += ` · ${m.dashedLabel} ${p[m.dashed].toFixed(1)}%`;

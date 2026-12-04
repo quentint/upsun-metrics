@@ -11,7 +11,7 @@ No dependencies, no database, no extra service: just Python and the Upsun CLI yo
 
 - CPU, memory and disk graphs per project, one line per service; inodes as dashed lines on the disk graph
 - Projects sorted by their current memory, CPU or disk usage, highest first
-- Time range from 5 minutes to 8 hours
+- Time range from 5 minutes to 24 hours (or the longest a project keeps)
 - Warning and critical levels (80% and 90% by default) drawn on every graph
 - Projects above a level get a coloured border and a badge at the top of the page; click the badge to jump to the project
 
@@ -47,7 +47,7 @@ Settings live in `config.toml`, which is not versioned. [`config.example.toml`](
 |---|---|---|
 | `projects` | | Upsun project IDs (required) |
 | `host`, `port` | `127.0.0.1`, `8765` | Where the page is served |
-| `range` | `1h` | Default time range: `5m`, `15m`, `30m`, `1h`, `3h`, `6h` or `8h` |
+| `range` | `1h` | Default time range: `5m` to `24h` |
 | `sort` | `mem` | Default sort: `mem`, `cpu` or `disk` |
 | `refresh_seconds` | `30` | How often the page reloads the metrics |
 | `cache_seconds` | `20` | How long fetched metrics are reused |

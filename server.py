@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 COLUMNS = ("timestamp,service,cpu_percent,mem_percent,storage_percent,instance_disk_percent,"
            "storage_inodes_percent,instance_inodes_percent")
-RANGES = ("5m", "15m", "30m", "1h", "3h", "6h", "8h")
+RANGES = ("5m", "15m", "30m", "1h", "3h", "6h", "8h", "12h", "24h")  # shortest first
 SORTS = ("mem", "cpu", "disk")
 HERE = Path(__file__).resolve().parent
 DEFAULTS = {
@@ -40,6 +40,9 @@ DEFAULTS = {
 config: dict = {}
 
 _titles: dict[str, str] = {}
+# Longest range a project keeps, recorded once a longer one came back empty. Upsun keeps 8h
+# or more depending on the project; asking for more returns no rows rather than an error.
+_max_range: dict[str, str] = {}
 _cache: dict[str, dict] = {}  # range -> {"at", "payload"}
 _lock = threading.Lock()
 
@@ -64,7 +67,24 @@ def pct(value: str) -> float | None:
 
 
 def fetch_project(project: str, rng: str) -> dict:
-    site = {"id": project, "title": project_title(project), "env": None, "points": [], "error": None}
+    """Metrics for `rng`, or for the longest range the project keeps if that is shorter."""
+    known_max = _max_range.get(project)
+    if known_max and RANGES.index(known_max) < RANGES.index(rng):
+        rng = known_max
+    fell_back = False
+    while True:
+        site = fetch_range(project, rng)
+        if site["points"] or site["error"] or RANGES.index(rng) <= RANGES.index("8h"):
+            break
+        rng = RANGES[RANGES.index(rng) - 1]  # nothing returned: try the next shorter range
+        fell_back = True
+    if fell_back and site["points"]:
+        _max_range[project] = rng
+    return site
+
+
+def fetch_range(project: str, rng: str) -> dict:
+    site = {"id": project, "title": project_title(project), "env": None, "range": rng, "points": [], "error": None}
     try:
         # "." selects the project's default environment (master/main), not the local git branch.
         res = run(["upsun", "metrics", "-p", project, "-e", ".", "--format", "csv",
